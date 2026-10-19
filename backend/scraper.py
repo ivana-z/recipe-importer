@@ -84,6 +84,17 @@ def _fetch_html(client: httpx.Client, url: str) -> str:
             headers = {"User-Agent": _FALLBACK_USER_AGENT}
             continue
 
+        # Sites behind Cloudflare pay-per-crawl (e.g. Serious Eats, Allrecipes)
+        # answer automated requests with 402.
+        if response.status_code == 402:
+            logger.info("Recipe page %s blocks automated access (402)", current_url.url)
+            raise SourceError(
+                "source_blocked",
+                "This site blocks automated imports. Copy the recipe text "
+                "or take a screenshot and import that instead.",
+                502,
+            )
+
         if not response.is_redirect:
             try:
                 response.raise_for_status()

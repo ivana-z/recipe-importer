@@ -230,3 +230,23 @@ def test_scrape_url_preserves_structured_trafilatura_and_raw_html_fallbacks(
         "raw_html": "<html>raw</html>",
         "url": "https://recipes.example.test/soup",
     }
+
+
+def test_payment_required_response_explains_site_blocks_imports(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr("backend.url_safety.socket.getaddrinfo", _public_dns)
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(402, text="access issue", request=request)
+
+    with _client(handler) as client:
+        with pytest.raises(SourceError) as raised:
+            scraper._fetch_html(client, "https://recipes.example.test/dinner")
+
+    assert len(requests) == 1
+    assert raised.value.code == "source_blocked"
+    assert "blocks automated imports" in raised.value.message
+    assert raised.value.status_code == 502
