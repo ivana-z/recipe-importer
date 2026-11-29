@@ -8,6 +8,7 @@ import logging
 
 from .formatter import MAX_SOURCE_TEXT_CHARS, apply_source_metadata, format_recipe
 from .paprika import PaprikaClient, build_paprika_json
+from .photo import PhotoError, fetch_recipe_photo
 from .scraper import scrape_url
 from .social_extractor import classify_social_url, import_social_url
 from .source_errors import SourceError
@@ -26,12 +27,18 @@ async def import_from_url(url: str) -> dict:
     recipe_data = await asyncio.to_thread(scrape_url, url)
 
     source_name = recipe_data.pop("site_name", None) or ""
+    image_urls = recipe_data.pop("image_urls", None) or []
 
     formatted = await asyncio.to_thread(
         format_recipe, recipe_data=recipe_data, source_url=url
     )
 
-    return apply_source_metadata(formatted, source_url=url, source=source_name)
+    result = apply_source_metadata(formatted, source_url=url, source=source_name)
+    return {
+        "recipes": [
+            {**recipe, "image_urls": list(image_urls)} for recipe in result["recipes"]
+        ]
+    }
 
 
 async def import_from_images(image_files: list[tuple[str, bytes]]) -> dict:
@@ -167,12 +174,17 @@ async def sync_recipe(
     cook_time: str,
     servings: str,
     notes: str,
+    image_url: str = "",
     paprika_email: str | None = None,
     paprika_password_enc: str | None = None,
-) -> str:
+) -> bool:
     """Build Paprika JSON and upload.
 
-    Returns the recipe name.
+    If ``image_url`` is given, the image is sent as the recipe's thumbnail. A
+    photo that cannot be fetched, or that Paprika rejects, never blocks the
+    recipe itself: it is then uploaded without a photo.
+
+    Returns whether the photo was attached.
     """
     recipe = {
         "name": name,
@@ -184,14 +196,36 @@ async def sync_recipe(
         "notes": notes,
     }
 
-    paprika_data = build_paprika_json(
-        recipe=recipe,
-        source_url=source_url or None,
-        source_name=source or None,
-        categories=categories,
-    )
+    def build(photo=None, uid=None):
+        return build_paprika_json(
+            recipe=recipe,
+            source_url=source_url or None,
+            source_name=source or None,
+            categories=categories,
+            uid=uid,
+            photo_filename=photo.filename if photo else None,
+            photo_hash=photo.hash if photo else None,
+        )
 
     client = PaprikaClient(paprika_email, paprika_password_enc)
-    await asyncio.to_thread(client.upload_recipe, paprika_data)
 
-    return name
+    photo = None
+    if image_url:
+        try:
+            photo = await asyncio.to_thread(fetch_recipe_photo, image_url)
+        except PhotoError:
+            logger.warning("Recipe photo could not be prepared: %s", image_url, exc_info=True)
+
+    if photo is None:
+        await asyncio.to_thread(client.upload_recipe, build())
+        return False
+
+    paprika_data = build(photo)
+    try:
+        await asyncio.to_thread(client.upload_recipe, paprika_data, photo.data)
+        return True
+    except Exception:
+        # Same uid, so this replaces anything a partial upload created.
+        logger.warning("Paprika rejected the recipe with a photo; retrying without", exc_info=True)
+        await asyncio.to_thread(client.upload_recipe, build(uid=paprika_data["uid"]))
+        return False

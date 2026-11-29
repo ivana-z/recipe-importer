@@ -146,7 +146,9 @@ export async function fetchCategories(): Promise<CategoriesResponse> {
   return apiFetch<CategoriesResponse>("/api/categories");
 }
 
-export async function syncRecipe(recipe: Recipe & { categories: string[] }): Promise<SyncResult> {
+export async function syncRecipe(
+  recipe: Recipe & { categories: string[]; image_url: string }
+): Promise<SyncResult> {
   return apiFetch<SyncResult>("/api/sync", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

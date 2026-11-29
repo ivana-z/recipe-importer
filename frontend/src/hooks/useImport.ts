@@ -7,12 +7,13 @@ import {
   importUrl,
   syncRecipe,
 } from "../api";
-import type { AppState, ImportResult, Recipe } from "../types";
+import type { AppState, ImportResult, Recipe, SyncResult } from "../types";
 
 interface SyncOverrides {
   name: string;
   source: string;
   categories: string[];
+  image_url: string;
 }
 
 export function useImport() {
@@ -112,8 +113,8 @@ export function useImport() {
   }, [importedRecipes, selectedIndices]);
 
   const sync = useCallback(
-    async (overrides: SyncOverrides): Promise<boolean> => {
-      if (!recipe) return false;
+    async (overrides: SyncOverrides): Promise<SyncResult | null> => {
+      if (!recipe) return null;
 
       setState("syncing");
       setError("");
@@ -132,11 +133,11 @@ export function useImport() {
         } else {
           setState("success");
         }
-        return true;
+        return result;
       } catch (caught) {
         setError(caught instanceof ApiError ? caught.message : GENERIC_API_ERROR_MESSAGE);
         setState("preview");
-        return false;
+        return null;
       }
     },
     [queue, queueIndex, recipe]

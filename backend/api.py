@@ -154,7 +154,7 @@ async def sync(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        final_name = await sync_recipe(
+        photo_attached = await sync_recipe(
             name=req.name,
             source=req.source,
             source_url=req.source_url,
@@ -165,6 +165,7 @@ async def sync(
             cook_time=req.cook_time,
             servings=req.servings,
             notes=req.notes,
+            image_url=req.image_url,
             paprika_email=current_user.paprika_email,
             paprika_password_enc=current_user.paprika_password_enc,
         )
@@ -172,7 +173,7 @@ async def sync(
         logger.exception("Sync failed")
         raise HTTPException(status_code=500, detail="Sync failed")
 
-    return SyncResult(success=True, name=final_name)
+    return SyncResult(success=True, name=req.name, photo_attached=photo_attached)
 
 
 @router.get("/me/credentials", response_model=CredentialsStatus)

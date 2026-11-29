@@ -213,7 +213,10 @@ def test_scrape_url_preserves_structured_trafilatura_and_raw_html_fallbacks(
 
     structured = {"title": "Soup", "ingredients": ["water"], "directions": ["boil"]}
     monkeypatch.setattr(scraper, "_extract_structured", lambda _html, _url: structured)
-    assert scraper.scrape_url("https://recipes.example.test/soup") == structured
+    assert scraper.scrape_url("https://recipes.example.test/soup") == {
+        **structured,
+        "image_urls": [],
+    }
 
     def fail_structured(_html, _url):
         raise ValueError("not structured")
@@ -223,12 +226,14 @@ def test_scrape_url_preserves_structured_trafilatura_and_raw_html_fallbacks(
     assert scraper.scrape_url("https://recipes.example.test/soup") == {
         "raw_html": "recipe text",
         "url": "https://recipes.example.test/soup",
+        "image_urls": [],
     }
 
     monkeypatch.setattr(scraper.trafilatura, "extract", lambda *_args, **_kwargs: None)
     assert scraper.scrape_url("https://recipes.example.test/soup") == {
         "raw_html": "<html>raw</html>",
         "url": "https://recipes.example.test/soup",
+        "image_urls": [],
     }
 
 
