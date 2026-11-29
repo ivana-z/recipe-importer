@@ -21,9 +21,16 @@ def build_paprika_json(
     source_url: str | None = None,
     source_name: str | None = None,
     categories: list[str] | None = None,
+    uid: str | None = None,
+    photo_filename: str | None = None,
+    photo_hash: str | None = None,
 ) -> dict:
-    """Build the full Paprika JSON schema."""
-    uid = str(uuid.uuid4())
+    """Build the full Paprika JSON schema.
+
+    ``photo_filename`` and ``photo_hash`` describe a thumbnail sent alongside the
+    recipe as the ``photo_upload`` part; the hash is of the exact JPEG bytes.
+    """
+    uid = uid or str(uuid.uuid4())
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
     source = source_name or ""
@@ -44,8 +51,8 @@ def build_paprika_json(
         "source": source,
         "source_url": source_url or "",
         "image_url": "",
-        "photo": "",
-        "photo_hash": "",
+        "photo": photo_filename or "",
+        "photo_hash": photo_hash or "",
         "photo_large": None,
         "photo_url": "",
         "photo_data": "",
@@ -87,11 +94,12 @@ class PaprikaClient:
                 )
             self._auth = (env_email, env_password)
 
-    def upload_recipe(self, recipe_data: dict) -> None:
+    def upload_recipe(self, recipe_data: dict, photo_data: bytes | None = None) -> None:
         """Upload a recipe to Paprika cloud.
 
         Args:
             recipe_data: Full Paprika JSON recipe dict (with uid, name, etc.)
+            photo_data: JPEG bytes of the thumbnail named by recipe_data["photo"].
         """
         uid = recipe_data["uid"]
         url = f"{BASE_URL}/sync/recipe/{uid}/"
@@ -100,11 +108,15 @@ class PaprikaClient:
         json_bytes = json.dumps(recipe_data, ensure_ascii=False).encode("utf-8")
         compressed = gzip.compress(json_bytes)
 
+        files = {"data": ("file", compressed)}
+        if photo_data is not None:
+            files["photo_upload"] = (recipe_data["photo"], photo_data, "image/jpeg")
+
         with httpx.Client(timeout=_TIMEOUT) as client:
             response = client.post(
                 url,
                 auth=self._auth,
-                files={"data": ("file", compressed)},
+                files=files,
             )
             response.raise_for_status()
             result = response.json()

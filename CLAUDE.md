@@ -68,6 +68,7 @@ backend/
 ├── scraper.py           # Safe conventional recipe-page extraction
 ├── social_extractor.py  # YouTube/Instagram public metadata extraction
 ├── url_safety.py        # DNS, address, and redirect validation
+├── photo.py             # Safe recipe photo download + JPEG prep for Paprika
 ├── auth.py              # Bearer token authentication
 ├── schemas.py           # Pydantic request/response models
 └── services.py          # Async orchestration and import limits
@@ -86,7 +87,9 @@ frontend/              # React + Vite + TypeScript + shadcn/ui PWA
 1. **Input**: safe recipe page, YouTube/Instagram public metadata, images, or pasted text
 2. **Format**: `backend/formatter.py` applies the shared PWA prompt and validates a strict plural batch
 3. **Review**: one recipe opens directly; multiple recipes use selection and a source-ordered in-memory queue
-4. **Sync**: `/api/sync` uploads exactly one reviewed recipe per request
+4. **Sync**: `/api/sync` uploads exactly one reviewed recipe per request, with the photo picked on the review screen as its Paprika thumbnail
+
+Photo candidates come only from the page's schema.org Recipe `image` and `og:image` (never body images). The photo is sent as the `photo_upload` part of the recipe upload; if it can't be fetched or Paprika rejects it, the recipe is re-sent without it under the same uid.
 
 The CLI remains separate and continues to export `.paprikarecipe` files through `src/recipe_importer`.
 

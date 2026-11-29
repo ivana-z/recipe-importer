@@ -27,6 +27,7 @@ class RecipeResponse(BaseModel):
     notes: str = ""
     source_url: str = ""
     source: str = ""
+    image_urls: list[str] = []
 
 
 class ImportResult(BaseModel):
@@ -44,11 +45,13 @@ class SyncRequest(BaseModel):
     cook_time: str = ""
     servings: str = ""
     notes: str = ""
+    image_url: str = ""
 
 
 class SyncResult(BaseModel):
     success: bool
     name: str
+    photo_attached: bool = False
 
 
 class CategoryChild(BaseModel):

@@ -1,7 +1,8 @@
 """URL fetching and recipe scraping with recipe-scrapers + trafilatura fallback."""
 
 import logging
-from urllib.parse import urljoin
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from recipe_scrapers import scrape_html
@@ -24,6 +25,7 @@ _USER_AGENT = (
 _FALLBACK_USER_AGENT = "Mozilla/5.0 (compatible; recipe-importer/1.0)"
 
 MAX_REDIRECTS = 5
+MAX_IMAGE_CANDIDATES = 10
 
 
 def scrape_url(url: str) -> dict:
@@ -32,7 +34,8 @@ def scrape_url(url: str) -> dict:
     Tries recipe-scrapers first for structured data.
     Falls back to trafilatura for raw content extraction.
 
-    Returns a dict with either structured recipe fields or {"raw_html": ...}.
+    Returns a dict with either structured recipe fields or {"raw_html": ...},
+    plus "image_urls": the recipe's photo candidates, best first.
     """
     with httpx.Client(
         timeout=_TIMEOUT,
@@ -41,23 +44,85 @@ def scrape_url(url: str) -> dict:
     ) as client:
         html = _fetch_html(client, url)
 
-        # Try structured extraction first
-        try:
-            recipe_data = _extract_structured(html, url)
-            logger.debug("Structured extraction succeeded for %s", url)
-            return recipe_data
-        except Exception as e:
-            logger.debug("Structured extraction failed: %s", e)
+    image_urls = extract_image_urls(html, url)
+    return {**_extract_content(html, url), "image_urls": image_urls}
 
-        # Fallback: extract main content with trafilatura
-        main_content = trafilatura.extract(html, include_comments=False, include_tables=True)
-        if main_content:
-            logger.debug("Trafilatura extraction succeeded for %s", url)
-            return {"raw_html": main_content, "url": url}
 
-        # Last resort: send the raw HTML
-        logger.debug("All extraction methods limited, sending raw HTML")
-        return {"raw_html": html, "url": url}
+def _extract_content(html: str, url: str) -> dict:
+    # Try structured extraction first
+    try:
+        recipe_data = _extract_structured(html, url)
+        logger.debug("Structured extraction succeeded for %s", url)
+        return recipe_data
+    except Exception as e:
+        logger.debug("Structured extraction failed: %s", e)
+
+    # Fallback: extract main content with trafilatura
+    main_content = trafilatura.extract(html, include_comments=False, include_tables=True)
+    if main_content:
+        logger.debug("Trafilatura extraction succeeded for %s", url)
+        return {"raw_html": main_content, "url": url}
+
+    # Last resort: send the raw HTML
+    logger.debug("All extraction methods limited, sending raw HTML")
+    return {"raw_html": html, "url": url}
+
+
+def extract_image_urls(html: str, url: str) -> list[str]:
+    """Return the page's own recipe photos: schema.org Recipe images, then og:image.
+
+    Only images the site declares as the recipe's or the page's picture are
+    used, never images from the page body, so ads and unrelated pictures stay out.
+    """
+    candidates: list[str] = []
+    try:
+        scraper = scrape_html(html=html, org_url=url, wild_mode=True)
+        candidates.extend(_schema_image_urls(scraper.schema.data.get("image")))
+    except Exception as e:
+        logger.debug("No structured recipe images: %s", e)
+
+    parser = _OgImageParser()
+    try:
+        parser.feed(html)
+    except Exception as e:
+        logger.debug("og:image parsing failed: %s", e)
+    candidates.extend(parser.images)
+
+    result: list[str] = []
+    for candidate in candidates:
+        absolute = urljoin(url, candidate.strip())
+        if urlsplit(absolute).scheme in ("http", "https") and absolute not in result:
+            result.append(absolute)
+    return result[:MAX_IMAGE_CANDIDATES]
+
+
+def _schema_image_urls(image) -> list[str]:
+    """Flatten a schema.org image value (string, ImageObject, or a list of them)."""
+    if isinstance(image, str):
+        return [image] if image.strip() else []
+    if isinstance(image, dict):
+        value = image.get("url") or image.get("contentUrl")
+        return [value] if isinstance(value, str) and value.strip() else []
+    if isinstance(image, list):
+        return [url for item in image for url in _schema_image_urls(item)]
+    return []
+
+
+class _OgImageParser(HTMLParser):
+    """Collect og:image meta tag values."""
+
+    def __init__(self):
+        super().__init__()
+        self.images: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "meta":
+            return
+        attributes = dict(attrs)
+        prop = (attributes.get("property") or attributes.get("name") or "").lower()
+        content = attributes.get("content")
+        if prop in ("og:image", "og:image:url", "og:image:secure_url") and content:
+            self.images.append(content)
 
 
 def _fetch_html(client: httpx.Client, url: str) -> str:

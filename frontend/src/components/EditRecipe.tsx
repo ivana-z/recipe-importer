@@ -14,7 +14,12 @@ export function EditRecipe({
   total,
 }: {
   recipe: Recipe;
-  onSync: (overrides: { name: string; source: string; categories: string[] }) => void;
+  onSync: (overrides: {
+    name: string;
+    source: string;
+    categories: string[];
+    image_url: string;
+  }) => void;
   syncing: boolean;
   position: number;
   total: number;
@@ -23,11 +28,28 @@ export function EditRecipe({
   const [source, setSource] = useState(recipe.source);
   const [categories, setCategories] = useState<SelectedCategory[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const imageUrls = recipe.image_urls ?? [];
+  // The first candidate is the site's main recipe photo; "" means no photo.
+  const [imageUrl, setImageUrl] = useState(imageUrls[0] ?? "");
+  const [brokenUrls, setBrokenUrls] = useState<string[]>([]);
+  const visibleUrls = imageUrls.filter((url) => !brokenUrls.includes(url));
+
+  function markBroken(url: string) {
+    setBrokenUrls((prev) => [...prev, url]);
+    setImageUrl((current) =>
+      current === url ? visibleUrls.find((candidate) => candidate !== url) ?? "" : current
+    );
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     // Paprika expects category UIDs, stored in SelectedCategory.value.
-    onSync({ name, source, categories: categories.map((c) => c.value) });
+    onSync({
+      name,
+      source,
+      categories: categories.map((c) => c.value),
+      image_url: imageUrl,
+    });
   }
 
   function removeCategory(label: string) {
@@ -62,6 +84,45 @@ export function EditRecipe({
             className="h-14 bg-card text-base"
           />
         </div>
+
+        {visibleUrls.length > 0 && (
+          <div className="flex w-full max-w-sm flex-col gap-2">
+            <p className="text-sm font-medium text-muted-foreground">Photo</p>
+            <div className="flex gap-3 overflow-x-auto pb-1">
+              {visibleUrls.map((url) => (
+                <button
+                  key={url}
+                  type="button"
+                  onClick={() => setImageUrl(url)}
+                  aria-pressed={imageUrl === url}
+                  aria-label="Use this photo"
+                  className={`h-20 w-20 shrink-0 overflow-hidden rounded-md border-2 ${
+                    imageUrl === url ? "border-primary" : "border-transparent opacity-70"
+                  }`}
+                >
+                  <img
+                    src={url}
+                    alt=""
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={() => markBroken(url)}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setImageUrl("")}
+                aria-pressed={imageUrl === ""}
+                className={`flex h-20 w-20 shrink-0 items-center justify-center rounded-md border-2 bg-card text-xs text-muted-foreground ${
+                  imageUrl === "" ? "border-primary" : "border-transparent"
+                }`}
+              >
+                No photo
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="flex w-full max-w-sm flex-col gap-3">
           {categories.length > 0 && (

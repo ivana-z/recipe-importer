@@ -185,8 +185,12 @@ function App() {
             total={totalToSync}
             recipe={recipe}
             onSync={async (overrides) => {
-              if (await sync(overrides)) {
+              const result = await sync(overrides);
+              if (result) {
                 toast.success("Recipe sent to Paprika!");
+                if (overrides.image_url && !result.photo_attached) {
+                  toast.warning("The photo couldn't be added, so the recipe was sent without it.");
+                }
               }
             }}
             syncing={state === "syncing"}

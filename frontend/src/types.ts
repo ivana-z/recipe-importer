@@ -8,6 +8,7 @@ export interface Recipe {
   notes: string;
   source_url: string;
   source: string;
+  image_urls?: string[];
 }
 
 export interface ImportResult {
@@ -17,6 +18,7 @@ export interface ImportResult {
 export interface SyncResult {
   success: boolean;
   name: string;
+  photo_attached?: boolean;
 }
 
 export interface CategoryChild {
